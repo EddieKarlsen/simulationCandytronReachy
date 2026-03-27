@@ -1,0 +1,66 @@
+# ------------------------
+# CAD / URDF / XML filer
+# ------------------------
+
+*.part
+
+*.urdf
+*.dae
+*.bak
+
+# ------------------------
+# Python
+# ------------------------
+# Bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtuella miljöer
+venv/
+env/
+.venv/
+
+# Byggfiler
+build/
+dist/
+*.egg-info/
+.eggs/
+*.pt
+yolov8n.pt
+yolov8s.pt
+best-m.pt
+
+
+debug.py
+# ------------------------
+# VSCode
+# ------------------------
+.vscode/
+
+# ------------------------
+# Systemfiler
+# ------------------------
+.DS_Store
+Thumbs.db
+backup/
+designdocs/
+
+validate_calibration_vs_xml.py
+asb
+Test_dumle_pick.py
+Tests/
+# pixi environments
+.pixi/*
+!.pixi/config.toml
+motion_logs/
+episode_logs/
+# pngs
+screenshot.png
+croissant_diff_1k.png
+food_apple_01_diff_1k.png
+wooden_table_02_diff_1k.png
+rubber_duck_toy_diff_1k.png
+
+*.txt
+*.TXT

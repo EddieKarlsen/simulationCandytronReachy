@@ -1,0 +1,39 @@
+"""
+config.py — Konfiguration för Reachy-noden
+
+Innehåller bara de fält som Reachy-logiken behöver.
+NED2-specifik konfiguration finns kvar i simulationCandytron8000/shared/Config.py.
+"""
+
+
+class ReachyConfig:
+    def __init__(self):
+        # ── Hårdvara / läge ──────────────────────────────────────────────────
+        # False = Pollen Robotics SDK (daemon), True = MuJoCo sim-aktuatorer
+        self.sim_mode_reachy: bool = False
+        # False = riktig mikrofon + Whisper, True = tangentbordsinput
+        self.sim_mode_audio: bool = True
+
+        # ── Reachy Brain ─────────────────────────────────────────────────────
+        # Hz för ReachyBrain.update()-loopen
+        self.reachy_sm_rate: float = 5.0
+        # Marginal (sekunder) att vänta efter sm_success_linger_s innan
+        # WAITING_FOR_COMMAND tolkas som tyst misslyckande
+        self.sm_success_linger_s: float = 2.0
+
+        # ── STT / Audio ──────────────────────────────────────────────────────
+        # Max inspelningstid efter PTT-aktivering (sekunder)
+        self.speech_timeout_s: float = 5.0
+        # Whisper-modellstorlek: "tiny" | "base" | "small" | "medium" | "large"
+        self.whisper_model: str = "base"
+        # Whisper-språk — None = auto-detektering (svenska + engelska)
+        self.whisper_language = None
+
+        # ── LLM ──────────────────────────────────────────────────────────────
+        self.llm_model: str = "claude-opus-4-6"
+        self.llm_max_retries: int = 2
+
+        # ── Sim-aktuatornamn (används bara om sim_mode_reachy=True) ──────────
+        self.reachy_actuator_yaw: str = "reachy_yaw_body"
+        self.reachy_actuator_antenna_right: str = "reachy_right_antenna"
+        self.reachy_actuator_antenna_left: str = "reachy_left_antenna"
