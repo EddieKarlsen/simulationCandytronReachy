@@ -33,12 +33,13 @@ class NED2Client:
     def __init__(self, base_url: str = "http://127.0.0.1:8765", timeout: float = 2.0):
         self._base = base_url.rstrip("/")
         self._timeout = timeout
+        self._session = requests.Session()
 
     # ── Interna hjälpare ────────────────────────────────────────────────────
 
     def _get(self, path: str) -> Optional[Dict]:
         try:
-            r = requests.get(f"{self._base}{path}", timeout=self._timeout)
+            r = self._session.get(f"{self._base}{path}", timeout=self._timeout)
             r.raise_for_status()
             return r.json()
         except Exception as e:
@@ -47,7 +48,7 @@ class NED2Client:
 
     def _post(self, path: str, body: Dict) -> Optional[Dict]:
         try:
-            r = requests.post(f"{self._base}{path}", json=body, timeout=self._timeout)
+            r = self._session.post(f"{self._base}{path}", json=body, timeout=self._timeout)
             r.raise_for_status()
             return r.json()
         except Exception as e:

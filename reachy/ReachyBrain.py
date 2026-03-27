@@ -12,6 +12,12 @@ from typing import Dict, Optional
 
 from config import ReachyConfig
 
+_INVENTORY_KEYWORDS = frozenset([
+    "vad finns", "vad har du", "vad ser du", "vilka",
+    "finns det", "lista", "visa", "berätta vad",
+    "what is", "what do you have", "what can",
+])
+
 from reachy.PTTDetector import PTTDetector
 from reachy.SpeechProcessor import SpeechProcessor
 from reachy.A2A_Bridge import A2A_Bridge, LLMDecision
@@ -149,6 +155,7 @@ class ReachyBrain:
         self._ned2_success = None
         # Pausa PTT-trådens stdin-läsning innan STT tar över stdin
         self._ptt.pause_stdin()
+        self._reachy.set_listening(True)
         self._transition(ReachyState.LISTENING)
         # Rensa telemetri-raden så att input()-prompten inte blandas med status
         print("\r" + " " * 80 + "\r", end="", flush=True)
@@ -293,6 +300,7 @@ class ReachyBrain:
         self._transcription = self._stt.transcribe(self._config.speech_timeout_s)
         # Frigör stdin och återställer PTT-flaggan när STT är klar
         self._ptt.reset()
+        self._reachy.set_listening(False)
 
     def _worker_llm(self) -> None:
         """Kör LLM-anrop i bakgrundstråd. Skriver till self._llm_decision."""
@@ -339,13 +347,8 @@ class ReachyBrain:
         Exempel som matchar: "vad finns det", "vilka godisar har du",
         "visa vad som finns", "vad ser du", "lista godis"
         """
-        query_keywords = [
-            "vad finns", "vad har du", "vad ser du", "vilka",
-            "finns det", "lista", "visa", "berätta vad",
-            "what is", "what do you have", "what can",
-        ]
         lower = text.lower()
-        return any(kw in lower for kw in query_keywords)
+        return any(kw in lower for kw in _INVENTORY_KEYWORDS)
 
     def _transition(self, new_state: ReachyState) -> None:
         self._state = new_state

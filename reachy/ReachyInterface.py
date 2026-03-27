@@ -44,6 +44,8 @@ class ReachyInterface:
         """
         self._config = config
         self._robot = robot_interface   # Används enbart i sim
+        self._movement_manager = None
+        self._recorded_moves = None
 
         if not config.sim_mode_reachy:
             self._reachy_sdk = self._init_real()
@@ -159,6 +161,16 @@ class ReachyInterface:
 
     # ── Real-implementationer ────────────────────────────────────────────────
 
+    def set_listening(self, listening: bool) -> None:
+        """
+        Aktiverar/deaktiverar lyssningsläge i MovementManager.
+
+        Under lyssnning fryses antennerna och andningen pausas.
+        No-op i sim-läge eller om MovementManager inte är initierad.
+        """
+        if self._movement_manager is not None:
+            self._movement_manager.set_listening(listening)
+
     def shutdown(self) -> None:
         """
         Sätter Reachy i sovläge och kopplar ned SDK-klienten.
@@ -168,6 +180,8 @@ class ReachyInterface:
         """
         if self._config.sim_mode_reachy or self._reachy_sdk is None:
             return
+        if self._movement_manager is not None:
+            self._movement_manager.stop()
         try:
             self._reachy_sdk.goto_sleep()
         except Exception as exc:
@@ -192,12 +206,32 @@ class ReachyInterface:
             print("[ReachyInterface] Ansluten till Reachy Mini SDK")
             reachy.wake_up()
             print("[ReachyInterface] Reachy vaknad")
-            return reachy
         except Exception as exc:
             print(f"[ReachyInterface] Kunde inte ansluta till Reachy Mini: {exc}")
             print("[ReachyInterface] Faller tillbaka till sim-läge")
             self._config.sim_mode_reachy = True
             return None
+
+        # Starta MovementManager — ger andning, mjuka övergångar och antennfrysning
+        try:
+            from reachy.movement.moves import MovementManager
+            self._movement_manager = MovementManager(reachy)
+            self._movement_manager.start()
+            print("[ReachyInterface] MovementManager startad")
+        except Exception as exc:
+            print(f"[ReachyInterface] MovementManager kunde inte startas: {exc}")
+            self._movement_manager = None
+
+        # Ladda emotions-biblioteket från reachy_mini SDK
+        try:
+            from reachy_mini.motion.recorded_move import RecordedMoves
+            self._recorded_moves = RecordedMoves()
+            print("[ReachyInterface] Emotions-bibliotek laddat")
+        except Exception as exc:
+            print(f"[ReachyInterface] Emotions-bibliotek ej tillgängligt: {exc}")
+            self._recorded_moves = None
+
+        return reachy
 
     def _real_look_at(self, x: float, y: float, z: float) -> None:
         """
@@ -222,16 +256,34 @@ class ReachyInterface:
 
     def _real_set_expression(self, state: str) -> None:
         """
-        Sätter antennernas vinkel via SDK för att visa uttryck.
+        Spelar upp en inspelad känslorörelse via MovementManager.
 
-        antennas=[right, left] i radianer.
-        goto_target() ger mjuk interpolation (min-jerk, 0.3s).
-        body_yaw=None bevarar nuvarande kroppsorientering.
+        Mappar de fyra interna states till emotions-biblioteketsnamn.
+        Faller tillbaka på antennvinklar om MovementManager eller
+        emotions-biblioteket inte är tillgängliga.
         """
         if self._reachy_sdk is None:
             return
 
-        # Båda antennerna rör sig symmetriskt: upp = positiv vinkel
+        # Mappning från interna states till emotions-bibliotekets namn
+        EMOTION_MAP = {
+            "happy":    "enthusiastic",
+            "thinking": "thoughtful",
+            "sad":      "downcast",
+            "neutral":  None,  # låt andningen ta över
+        }
+
+        emotion_name = EMOTION_MAP.get(state)
+
+        if emotion_name and self._movement_manager is not None and self._recorded_moves is not None:
+            try:
+                from reachy.movement.emotion_moves import EmotionQueueMove
+                self._movement_manager.queue_move(EmotionQueueMove(emotion_name, self._recorded_moves))
+                return
+            except Exception as exc:
+                print(f"[ReachyInterface] EmotionQueueMove-fel ({emotion_name}): {exc}")
+
+        # Fallback: enkla antennvinklar om emotions ej är tillgängliga
         antenna_positions = {
             "happy":    [1.0,  1.0],
             "thinking": [0.4,  0.4],

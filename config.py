@@ -30,7 +30,7 @@ class ReachyConfig:
         self.whisper_language = None
 
         # ── LLM ──────────────────────────────────────────────────────────────
-        self.llm_model: str = "claude-opus-4-6"
+        self.llm_model: str = "claude-haiku-4-5-20251001"
         self.llm_max_retries: int = 2
 
         # ── Sim-aktuatornamn (används bara om sim_mode_reachy=True) ──────────
