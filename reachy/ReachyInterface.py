@@ -226,7 +226,7 @@ class ReachyInterface:
         # Ladda emotions-biblioteket från reachy_mini SDK
         try:
             from reachy_mini.motion.recorded_move import RecordedMoves
-            self._recorded_moves = RecordedMoves()
+            self._recorded_moves = RecordedMoves("pollen-robotics/reachy-mini-emotions-library")
             print("[ReachyInterface] Emotions-bibliotek laddat")
         except Exception as exc:
             print(f"[ReachyInterface] Emotions-bibliotek ej tillgängligt: {exc}")
@@ -319,9 +319,9 @@ class ReachyInterface:
 
         # Mappning från interna states till emotions-bibliotekets namn
         EMOTION_MAP = {
-            "happy":    "enthusiastic",
-            "thinking": "thoughtful",
-            "sad":      "downcast",
+            "happy":    "enthusiastic1",
+            "thinking": "thoughtful1",
+            "sad":      "downcast1",
             "neutral":  None,  # låt andningen ta över
         }
 

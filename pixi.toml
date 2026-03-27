@@ -9,8 +9,9 @@ version = "0.1.0"
 PKG_CONFIG_PATH = "$CONDA_PREFIX/lib/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig"
 
 [tasks]
-reachy     = "python reachy_node.py"
-daemon-sim = "reachy-mini-daemon --sim"
+reachy             = "python reachy_node.py"
+daemon-sim         = "reachy-mini-daemon --sim"
+download-emotions  = "python -c \"from huggingface_hub import snapshot_download; snapshot_download('pollen-robotics/reachy-mini-emotions-library', repo_type='dataset'); print('Emotions-bibliotek nedladdat.')\""
 
 [dependencies]
 python                = "3.12.*"
@@ -35,5 +36,7 @@ reachy-mini  = { version = ">=1.5.1,<2", extras = ["mujoco"] }
 requests     = ">=2.32,<3"
 anthropic    = ">=0.40,<1"
 PyGObject    = ">=3.42.2,<=3.46.0"
-piper-tts    = "*"
-sounddevice  = "*"
+piper-tts        = "*"
+sounddevice      = "*"
+openai-whisper   = "*"
+pynput           = "*"

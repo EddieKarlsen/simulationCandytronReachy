@@ -103,10 +103,27 @@ class PTTDetector:
 
     def _real_monitor(self) -> None:
         """
-        Real-läge: Lyssnar på knapp-event från ESP32 BLE HID.
+        Real-läge: Lyssnar på Enter-tangent via pynput (blockerar inte stdin).
 
-        TODO: Implementera BLE HID-mottagning.
-              Alternativ: pynput.keyboard listener på F13-tangent
-              (ESP32 skickar F13 press/release via BLE HID).
+        Använder pynput istället för input() så att SpeechProcessor
+        kan använda mikrofonen utan konflikt.
+        Framtida utökning: byt Key.enter mot F13 för ESP32 BLE HID-knapp.
         """
-        print("[PTT] Real-läge ej implementerat — sätt sim_mode_audio=True i Config")
+        try:
+            from pynput import keyboard
+        except ImportError:
+            print("[PTT] pynput saknas — installera med: pixi install")
+            return
+
+        print("\n[PTT] Tryck Enter för att prata med Reachy\n")
+
+        def on_press(key):
+            if not self._running:
+                return False  # stoppar lyssnaren
+            if key == keyboard.Key.enter and not self._stdin_paused:
+                self._active = True
+
+        with keyboard.Listener(on_press=on_press) as listener:
+            while self._running:
+                time.sleep(0.1)
+            listener.stop()
