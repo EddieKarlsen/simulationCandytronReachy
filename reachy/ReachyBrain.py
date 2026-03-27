@@ -157,6 +157,7 @@ class ReachyBrain:
         self._ptt.pause_stdin()
         self._reachy.set_listening(True)
         self._transition(ReachyState.LISTENING)
+        self._reachy.speak("Vad vill du ha?")
         # Rensa telemetri-raden så att input()-prompten inte blandas med status
         print("\r" + " " * 80 + "\r", end="", flush=True)
         self._spawn_worker(self._worker_transcribe)

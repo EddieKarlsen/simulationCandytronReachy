@@ -11,6 +11,7 @@ Real-läge: Reachy Mini SDK (reachy_mini, redan installerat)
 
 import math
 import time
+import threading
 from typing import Optional
 import numpy as np
 
@@ -46,6 +47,12 @@ class ReachyInterface:
         self._robot = robot_interface   # Används enbart i sim
         self._movement_manager = None
         self._recorded_moves = None
+        self._piper_voice = None       # initieras i bakgrundstråd vid start
+        self._tts_unavailable = False  # sätts True om Piper saknas
+        self._tts_lock = threading.Lock()    # förhindrar överlappande tal
+        self._piper_load_lock = threading.Lock()  # förhindrar dubbel laddning
+        # Ladda Piper-rösten direkt i bakgrunden så första anropet inte dröjer
+        threading.Thread(target=self._get_piper_voice, daemon=True, name="PiperPreload").start()
 
         if not config.sim_mode_reachy:
             self._reachy_sdk = self._init_real()
@@ -71,19 +78,13 @@ class ReachyInterface:
             self._real_look_at(x, y, z)
 
     def confirm(self, text: str) -> None:
-        """
-        Kommunicerar ett resultat eller status till användaren.
+        """Skriver till terminalen och talar via Piper TTS."""
+        print(f"[Reachy] {text}")
+        threading.Thread(target=self._tts_worker, args=(text,), daemon=True).start()
 
-        Sim:  Skriver ut i terminalen.
-        Real: TODO — TTS via högtalare eller Reachy-display.
-
-        Args:
-            text: Meddelande att förmedla
-        """
-        if self._config.sim_mode_reachy:
-            print(f"[Reachy] {text}")
-        else:
-            self._real_confirm(text)
+    def speak(self, text: str) -> None:
+        """Talar via Piper TTS utan att skriva till terminalen."""
+        threading.Thread(target=self._tts_worker, args=(text,), daemon=True).start()
 
     def set_expression(self, state: str) -> None:
         """
@@ -247,12 +248,63 @@ class ReachyInterface:
         except Exception as exc:
             print(f"[ReachyInterface] look_at_world-fel: {exc}")
 
-    def _real_confirm(self, text: str) -> None:
-        """
-        Skriver ut i terminal. TTS via reachy.media_manager.audio är ej
-        implementerat i SDK ännu — lägg till här när det finns.
-        """
-        print(f"[Reachy] {text}")
+    def _tts_worker(self, text: str) -> None:
+        """Syntetiserar och spelar upp text via Piper. Körs i bakgrundstråd."""
+        voice = self._get_piper_voice()
+        if voice is None:
+            return
+        try:
+            import subprocess
+            import tempfile
+            import os
+            import wave
+            chunks = list(voice.synthesize(text))
+            if not chunks:
+                print(f"[TTS] Piper genererade inget ljud för: '{text[:40]}'")
+                return
+            audio = np.concatenate([
+                np.frombuffer(c.audio_int16_bytes, dtype=np.int16) for c in chunks
+            ])
+            rate = chunks[0].sample_rate
+            # Skriv till temporär WAV-fil och spela via paplay (respekterar PipeWire)
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+                tmppath = tmp.name
+            try:
+                with wave.open(tmppath, "wb") as wf:
+                    wf.setnchannels(1)
+                    wf.setsampwidth(2)
+                    wf.setframerate(rate)
+                    wf.writeframes(audio.tobytes())
+                with self._tts_lock:
+                    subprocess.run(["paplay", tmppath], check=True)
+            finally:
+                os.unlink(tmppath)
+        except Exception as exc:
+            print(f"[TTS] Fel vid uppspelning: {exc}")
+
+    def _get_piper_voice(self):
+        """Initierar Piper-rösten med lock mot dubbel laddning."""
+        if self._tts_unavailable:
+            return None
+        if self._piper_voice is not None:
+            return self._piper_voice
+        with self._piper_load_lock:
+            if self._piper_voice is not None:  # dubbelkoll efter lock
+                return self._piper_voice
+            try:
+                import os
+                from piper.voice import PiperVoice
+                voices_dir = os.path.join(
+                    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                    self._config.piper_voices_dir,
+                )
+                model_path = os.path.join(voices_dir, f"{self._config.piper_voice}.onnx")
+                self._piper_voice = PiperVoice.load(model_path)
+                print(f"[TTS] Piper-röst laddad: {self._config.piper_voice}")
+            except Exception as exc:
+                print(f"[TTS] Piper ej tillgänglig ({exc}) — kör utan tal")
+                self._tts_unavailable = True
+        return self._piper_voice
 
     def _real_set_expression(self, state: str) -> None:
         """

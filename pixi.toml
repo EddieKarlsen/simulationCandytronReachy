@@ -35,3 +35,5 @@ reachy-mini  = { version = ">=1.5.1,<2", extras = ["mujoco"] }
 requests     = ">=2.32,<3"
 anthropic    = ">=0.40,<1"
 PyGObject    = ">=3.42.2,<=3.46.0"
+piper-tts    = "*"
+sounddevice  = "*"

@@ -33,6 +33,14 @@ class ReachyConfig:
         self.llm_model: str = "claude-haiku-4-5-20251001"
         self.llm_max_retries: int = 2
 
+        # ── TTS (Piper) ───────────────────────────────────────────────────────
+        # Katalog med .onnx-filer (relativt projektroten eller absolut sökväg)
+        self.piper_voices_dir: str = "voices"
+        # Aktiv röst — filnamn utan .onnx-ändelse
+        # Tillgängliga röster i voices/: sv_SE-alma-medium, en_GB-semaine-medium,
+        #   de_DE-karlsson-low, fr_FR-gilles-low, fi_FI-harri-medium, m.fl.
+        self.piper_voice: str = "sv_SE-alma-medium"
+
         # ── Sim-aktuatornamn (används bara om sim_mode_reachy=True) ──────────
         self.reachy_actuator_yaw: str = "reachy_yaw_body"
         self.reachy_actuator_antenna_right: str = "reachy_right_antenna"
