@@ -172,6 +172,8 @@ class ReachyBrain:
             self._reset_and_go_idle()
             return
 
+        print(f"[Brain] Transkription: '{self._transcription}'")
+
         # Klassificera intent lokalt — ingen API-runda för enkla frågor
         if self._is_inventory_query(self._transcription):
             self._transition(ReachyState.INVENTORY_QUERY)
@@ -298,10 +300,15 @@ class ReachyBrain:
 
     def _worker_transcribe(self) -> None:
         """Kör STT i bakgrundstråd. Skriver till self._transcription."""
-        self._transcription = self._stt.transcribe(self._config.speech_timeout_s)
-        # Frigör stdin och återställer PTT-flaggan när STT är klar
-        self._ptt.reset()
-        self._reachy.set_listening(False)
+        try:
+            self._transcription = self._stt.transcribe(self._config.speech_timeout_s)
+        except Exception as exc:
+            print(f"[STT] FEL i transkribering: {exc}")
+            self._transcription = None
+        finally:
+            # Frigör stdin och återställer PTT-flaggan när STT är klar
+            self._ptt.reset()
+            self._reachy.set_listening(False)
 
     def _worker_llm(self) -> None:
         """Kör LLM-anrop i bakgrundstråd. Skriver till self._llm_decision."""

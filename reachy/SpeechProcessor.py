@@ -90,18 +90,37 @@ class SpeechProcessor:
             self._whisper_model = whisper.load_model(self._config.whisper_model)
             print("[STT] Whisper redo")
 
-        sample_rate = 16_000  # Whisper kräver 16 kHz
-        print(f"[STT] Spelar in i {timeout_s:.0f}s...")
+        whisper_rate = 16_000  # Whisper kräver 16 kHz
+
+        # Använd konfigurerad enhet (eller systemets default om None)
+        device = self._config.audio_input_device
+        device_info = sd.query_devices(device=device, kind="input")
+        native_rate = int(device_info["default_samplerate"])
+        print(f"[STT] Spelar in i {timeout_s:.0f}s på enhet {device} ({device_info['name']}) @ {native_rate} Hz...")
         audio = sd.rec(
-            int(timeout_s * sample_rate),
-            samplerate=sample_rate,
+            int(timeout_s * native_rate),
+            samplerate=native_rate,
             channels=1,
             dtype="float32",
+            device=device,
         )
         sd.wait()
+        print(f"[STT] Inspelning klar — max amplitud: {float(np.max(np.abs(audio))):.4f}")
+
+        rms = float(np.sqrt(np.mean(audio ** 2)))
+        if rms < 0.001:
+            print("[STT] Varning: väldigt tyst ljud — mikrofon kanske inte fungerar?")
+
+        # Resampla till 16 kHz om enheten spelade in på annan frekvens
+        flat = audio.flatten()
+        if native_rate != whisper_rate:
+            from scipy.signal import resample_poly
+            import math
+            g = math.gcd(whisper_rate, native_rate)
+            flat = resample_poly(flat, whisper_rate // g, native_rate // g).astype("float32")
 
         result = self._whisper_model.transcribe(
-            audio.flatten(),
+            flat,
             language=self._config.whisper_language,  # None = auto-detektering
             fp16=False,
         )
