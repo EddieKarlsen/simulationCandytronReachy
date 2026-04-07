@@ -27,12 +27,12 @@ from reachy.ReachyInterface import ReachyInterface
 class ReachyState(Enum):
     IDLE             = auto()  # Väntar på PTT-aktivering
     LISTENING        = auto()  # PTT aktiv, STT körs i bakgrundstråd
-    INVENTORY_QUERY  = auto()  # Användaren frågade vad som finns — svarar direkt utan LLM
+    INVENTORY_QUERY  = auto()  # Användaren frågade vad som finns - svarar direkt utan LLM
     THINKING         = auto()  # LLM-anrop körs i bakgrundstråd
     COMMANDING       = auto()  # Skickar pick-kommando till NED2
     WAITING_FOR_NED2 = auto()  # Väntar på SUCCESS eller ERROR från NED2
     CONFIRMING       = auto()  # Berättar för användaren vad som hände
-    ERROR            = auto()  # Oväntat fel — återställs till IDLE
+    ERROR            = auto()  # Oväntat fel - återställs till IDLE
 
 
 class ReachyBrain:
@@ -48,7 +48,7 @@ class ReachyBrain:
     - PTTDetector (aktiverings-event)
     - SpeechProcessor (tal → text, körs i bakgrundstråd)
     - A2A_Bridge (text + scen → LLM-beslut, körs i bakgrundstråd)
-    - ReachyInterface (confirm, look_at, set_expression — aldrig SDK/MuJoCo direkt)
+    - ReachyInterface (confirm, look_at, set_expression - aldrig SDK/MuJoCo direkt)
     - TransformManager.get_available_objects() för aktuellt objekt-inventarie
     - ned2_state_machine.send_command() för att beordra NED2
     - ned2_state_machine.get_current_state() för att läsa NED2-status
@@ -90,7 +90,7 @@ class ReachyBrain:
 
         self._worker: Optional[threading.Thread] = None
         # Snapshot av get_available_objects() tagen i _handle_listening,
-        # precis innan LLM-tråden spawnas. Stabilt underlag — ändras inte
+        # precis innan LLM-tråden spawnas. Stabilt underlag - ändras inte
         # av tf_mgr-uppdateringar medan LLM-anropet pågår.
         self._cached_detected_names: list[str] = []
         # Tidsstämpel när kommandot skickades till NED2.
@@ -101,7 +101,7 @@ class ReachyBrain:
     def start(self) -> None:
         """Startar PTT-detektorn. Anropas av RobotKernel vid init."""
         self._ptt.start()
-        print("[Reachy] Redo — tryck Enter i terminalen för att aktivera (sim-läge)")
+        print("[Reachy] Redo - tryck Enter i terminalen för att aktivera (sim-läge)")
 
     def stop(self) -> None:
         """Stoppar PTT-detektorn."""
@@ -167,12 +167,12 @@ class ReachyBrain:
             return  # STT-tråden är fortfarande aktiv
 
         if not self._transcription:
-            self._reachy.confirm("Jag uppfattade inget — försök igen.")
+            self._reachy.confirm("Jag uppfattade inget - försök igen.")
             self._reachy.set_expression("neutral")
             self._reset_and_go_idle()
             return
 
-        # Klassificera intent lokalt — ingen API-runda för enkla frågor
+        # Klassificera intent lokalt - ingen API-runda för enkla frågor
         if self._is_inventory_query(self._transcription):
             self._transition(ReachyState.INVENTORY_QUERY)
             return
@@ -194,7 +194,7 @@ class ReachyBrain:
         if direct_match:
             self._llm_decision = LLMDecision(
                 chosen_object=direct_match,
-                reasoning="Direkt namnmatchning — inget LLM-anrop behövdes.",
+                reasoning="Direkt namnmatchning - inget LLM-anrop behövdes.",
                 confidence="high",
             )
             self._reachy.set_expression("happy")
@@ -231,7 +231,7 @@ class ReachyBrain:
             self._reachy.set_expression("happy")
             self._transition(ReachyState.WAITING_FOR_NED2)
         else:
-            # NED2 är upptagen — försöker igen nästa update-cykel
+            # NED2 är upptagen - försöker igen nästa update-cykel
             self._reachy.confirm("NED2 är inte redo ännu, väntar...")
 
     def _handle_waiting_for_ned2(self) -> None:
@@ -247,7 +247,7 @@ class ReachyBrain:
             self._transition(ReachyState.CONFIRMING)
         elif ned2_state == NED2State.WAITING_FOR_COMMAND:
             # NED2 är tillbaka i vänteläge. Vänta minst sm_success_linger_s + marginal
-            # innan vi tolkar det som tyst fel — annars kan vi missa ett SUCCESS som
+            # innan vi tolkar det som tyst fel - annars kan vi missa ett SUCCESS som
             # redan hann återställas till WAITING_FOR_COMMAND.
             linger = getattr(self._config, "sm_success_linger_s", 2.0)
             if time.time() - self._command_sent_time > linger + 1.0:
@@ -260,10 +260,10 @@ class ReachyBrain:
             self._reachy.confirm(f"Klart! {obj} är levererat till din dryck.")
             self._reachy.set_expression("happy")
         elif self._ned2_success is False:
-            self._reachy.confirm("Tyvärr misslyckades jag — försök igen.")
+            self._reachy.confirm("Tyvärr misslyckades jag - försök igen.")
             self._reachy.set_expression("sad")
         else:
-            # LLM hittade inget lämpligt — tala ut LLM:ens förklaring om den finns
+            # LLM hittade inget lämpligt - tala ut LLM:ens förklaring om den finns
             if self._llm_decision is not None and self._llm_decision.reasoning:
                 self._reachy.confirm(self._llm_decision.reasoning)
             else:
@@ -273,12 +273,12 @@ class ReachyBrain:
         self._reset_and_go_idle()
 
     def _handle_error(self) -> None:
-        self._reachy.confirm("Ett oväntat fel inträffade — återställer.")
+        self._reachy.confirm("Ett oväntat fel inträffade - återställer.")
         self._reachy.set_expression("sad")
         self._reset_and_go_idle()
 
     def _handle_inventory_query(self) -> None:
-        """Svarar direkt på frågor om vad som finns tillgängligt — ingen LLM behövs."""
+        """Svarar direkt på frågor om vad som finns tillgängligt - ingen LLM behövs."""
         # Föredra stabila (3-frame) objekt; fall back på senaste YOLO-snapshot
         # om stabilitetsfiltraret ännu inte hunnit fyllas.
         objects = self._tf_mgr.get_available_objects() or self._tf_mgr.get_recently_detected_objects()

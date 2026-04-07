@@ -2,7 +2,7 @@
 SpeechProcessor.py - Tal till text för Reachy
 
 Transkriberar ett ljudklipp till råtext.
-Returnerar alltid råtext — ingen intent-logik här.
+Returnerar alltid råtext - ingen intent-logik här.
 """
 
 from typing import Optional
@@ -71,7 +71,7 @@ class SpeechProcessor:
         """
         Real-läge: spelar in via mikrofon och kör Whisper STT.
 
-        Whisper sätter language=None för auto-detektering — det innebär att
+        Whisper sätter language=None för auto-detektering - det innebär att
         svenska och engelska väljs automatiskt utan konfiguration.
 
         Kräver: pip install openai-whisper sounddevice
@@ -84,7 +84,7 @@ class SpeechProcessor:
             print(f"[STT] Saknat paket: {exc}. Installera: pip install openai-whisper sounddevice")
             return None
 
-        # Ladda modell vid första anrop — tar några sekunder
+        # Ladda modell vid första anrop - tar några sekunder
         if self._whisper_model is None:
             print(f"[STT] Laddar Whisper-modell '{self._config.whisper_model}'...")
             self._whisper_model = whisper.load_model(self._config.whisper_model)

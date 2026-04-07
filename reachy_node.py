@@ -1,5 +1,5 @@
 """
-reachy_node.py — Reachy Mini-process
+reachy_node.py - Reachy Mini-process
 
 Kör hela Reachy-logiken (PTT → STT → LLM → NED2-kommando → bekräftelse)
 via Pollen Robotics SDK och kommunicerar med NED2-processen via HTTP.
@@ -60,10 +60,10 @@ def main():
     # 1. Anslut till NED2
     ned2_client = NED2Client()
     if not wait_for_ned2(ned2_client):
-        print("[Reachy] NED2 svarar inte — avslutar.")
+        print("[Reachy] NED2 svarar inte - avslutar.")
         sys.exit(1)
     if not wait_for_calibration(ned2_client):
-        print("[Reachy] NED2 kalibrering ej klar — avslutar.")
+        print("[Reachy] NED2 kalibrering ej klar - avslutar.")
         sys.exit(1)
 
     # 2. Bygg adaptrar (ger ReachyBrain rätt interface utan att känna till HTTP)
@@ -74,6 +74,7 @@ def main():
     ptt          = PTTDetector(config)
     stt          = SpeechProcessor(config)
     a2a          = A2A_Bridge(config)
+    a2a.initialize()
     reachy_iface = ReachyInterface(config, robot_interface=None)
     brain        = ReachyBrain(
         config             = config,
@@ -86,7 +87,7 @@ def main():
     )
 
     brain.start()
-    print("\n[Reachy] Pipeline igång — tryck Enter för att prata (Ctrl+C avslutar)\n")
+    print("\n[Reachy] Pipeline igång - tryck Enter för att prata (Ctrl+C avslutar)\n")
 
     # 4. Update-loop för ReachyBrain FSM
     try:

@@ -2,7 +2,7 @@
 ReachyInterface.py - Hårdvaruabstraktion för Reachy Mini
 
 Definierar kontraktet för all Reachy-hårdvaruåtkomst.
-Kärnlogiken (ReachyBrain) anropar alltid ReachyInterface —
+Kärnlogiken (ReachyBrain) anropar alltid ReachyInterface -
 aldrig MuJoCo eller Reachy SDK direkt.
 
 Sim-läge:  MuJoCo-aktuatorer + terminal-output
@@ -91,13 +91,13 @@ class ReachyInterface:
         Sätter Reachys uttryck via antennerna.
 
         Fördefinierade states:
-          "happy"    — antenner uppåt
-          "thinking" — antenner halvvägs
-          "sad"      — antenner nedåt
-          "neutral"  — antenner i viloläge (0 rad)
+          "happy"    - antenner uppåt
+          "thinking" - antenner halvvägs
+          "sad"      - antenner nedåt
+          "neutral"  - antenner i viloläge (0 rad)
 
         Sim:  Styr reachy_right/left_antenna-aktuatorerna.
-        Real: TODO — Reachy SDK expression API.
+        Real: TODO - Reachy SDK expression API.
 
         Args:
             state: "happy" | "thinking" | "sad" | "neutral"
@@ -112,7 +112,7 @@ class ReachyInterface:
         Hämtar en frame från Reachys ögonkamera.
 
         Sim:  Renderar via RobotInterface (reachy_eye_camera).
-        Real: TODO — OpenCV VideoCapture eller ROS2 topic.
+        Real: TODO - OpenCV VideoCapture eller ROS2 topic.
 
         Returns:
             RGB-frame som np.ndarray, eller None vid fel.
@@ -129,7 +129,7 @@ class ReachyInterface:
         Beräknar yaw-vinkel till målpunkten och sätter reachy_yaw_body.
 
         Reachy's bas antas ligga nära origo i world frame.
-        Yaw = atan2(y, x) — roterar runt Z-axeln mot målet.
+        Yaw = atan2(y, x) - roterar runt Z-axeln mot målet.
         Stewart-plattformens tilt (nick) är ej implementerat ännu.
         """
         if self._robot is None:
@@ -213,7 +213,7 @@ class ReachyInterface:
             self._config.sim_mode_reachy = True
             return None
 
-        # Starta MovementManager — ger andning, mjuka övergångar och antennfrysning
+        # Starta MovementManager - ger andning, mjuka övergångar och antennfrysning
         try:
             from reachy.movement.moves import MovementManager
             self._movement_manager = MovementManager(reachy)
@@ -302,7 +302,7 @@ class ReachyInterface:
                 self._piper_voice = PiperVoice.load(model_path)
                 print(f"[TTS] Piper-röst laddad: {self._config.piper_voice}")
             except Exception as exc:
-                print(f"[TTS] Piper ej tillgänglig ({exc}) — kör utan tal")
+                print(f"[TTS] Piper ej tillgänglig ({exc}) - kör utan tal")
                 self._tts_unavailable = True
         return self._piper_voice
 
@@ -353,7 +353,7 @@ class ReachyInterface:
         Hämtar en frame från Reachys ögonkamera via SDK.
 
         camera.read() returnerar BGR numpy array (OpenCV-format), samma som
-        sim-varianten — inga konverteringar behövs av mottagaren.
+        sim-varianten - inga konverteringar behövs av mottagaren.
         """
         if self._reachy_sdk is None:
             return None

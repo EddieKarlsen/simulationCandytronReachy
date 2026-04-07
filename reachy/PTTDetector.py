@@ -2,7 +2,7 @@
 PTTDetector.py - Push-to-Talk aktivering för Reachy
 
 Sim-läge:  Enter-tangent i terminalen togglar PTT
-Real-läge: Knapp-event från ESP32 BLE HID (eller annan hårdvara) — stub
+Real-läge: Knapp-event från ESP32 BLE HID (eller annan hårdvara) - stub
 """
 
 import time
@@ -85,7 +85,7 @@ class PTTDetector:
         Tråden pausar sig självt medan SpeechProcessor äger stdin
         för att undvika att de två input()-anropen kolliderar.
         """
-        print("\n[PTT] Sim-läge — tryck Enter för att prata med Reachy\n")
+        print("\n[PTT] Sim-läge - tryck Enter för att prata med Reachy\n")
         while self._running:
             if self._stdin_paused:
                 time.sleep(0.05)
@@ -95,7 +95,7 @@ class PTTDetector:
             except (EOFError, KeyboardInterrupt):
                 break
 
-            # Kontrollera igen — kan ha blivit pausad medan vi väntade
+            # Kontrollera igen - kan ha blivit pausad medan vi väntade
             if self._stdin_paused or not self._running:
                 continue
 
@@ -112,7 +112,7 @@ class PTTDetector:
         try:
             from pynput import keyboard
         except ImportError:
-            print("[PTT] pynput saknas — installera med: pixi install")
+            print("[PTT] pynput saknas - installera med: pixi install")
             return
 
         print("\n[PTT] Tryck Enter för att prata med Reachy\n")

@@ -6,6 +6,7 @@ och validerar svaret lokalt innan det vidarebefordras till NED2.
 """
 
 import json
+import os
 from dataclasses import dataclass
 from typing import Optional
 from config import ReachyConfig
@@ -39,8 +40,12 @@ class A2A_Bridge:
 
     def __init__(self, config: ReachyConfig):
         self._config = config
-        # Anthropic-klienten initieras lazy för att inte krascha om API-nyckeln saknas vid start
         self._client = None
+
+    def initialize(self) -> None:
+        """Initierar LLM-klienten vid uppstart. Anropas av reachy_node.py."""
+        print(f"[A2A] Initierar backend: {self._config.llm_backend} / {self._config.llm_model}")
+        self._get_client()
 
     def decide(
         self,
@@ -51,7 +56,7 @@ class A2A_Bridge:
         Skickar användarens text och scen-kontext till LLM och returnerar
         ett validerat objektval.
 
-        Drycken extraheras av LLM direkt ur user_text — ingen fördefinierad
+        Drycken extraheras av LLM direkt ur user_text - ingen fördefinierad
         inventarielista behövs. Användaren säger t.ex. "ge mig något till kaffet"
         och LLM matchar mot tillgängliga objekt i detected_objects.
 
@@ -65,7 +70,7 @@ class A2A_Bridge:
             LLMDecision om LLM valde ett giltigt objekt, annars None.
         """
         if not detected_objects:
-            print("[A2A] Inga objekt i scenen — kan inte fråga LLM")
+            print("[A2A] Inga objekt i scenen - kan inte fråga LLM")
             return None
 
         agent_card = self._build_agent_card(detected_objects)
@@ -73,7 +78,7 @@ class A2A_Bridge:
         for attempt in range(self._config.llm_max_retries + 1):
             raw = self._call_llm(user_text, agent_card)
             if raw is None:
-                return None  # API-fel — avbryt direkt
+                return None  # API-fel - avbryt direkt
 
             decision = self._parse_and_validate(raw, detected_objects)
             if decision is not None:
@@ -81,38 +86,36 @@ class A2A_Bridge:
 
             print(f"[A2A] Ogiltigt LLM-svar, försök {attempt + 1}/{self._config.llm_max_retries + 1}")
 
-        print("[A2A] Max försök nådda — inget giltigt objektval")
+        print("[A2A] Max försök nådda - inget giltigt objektval")
         return None
 
     # ── Agent Card ──────────────────────────────────────────────────────────
 
     def _build_agent_card(self, detected_objects: list[str]) -> dict:
-        """
-        Bygger Agent Card enligt A2A-protokollet.
-
-        Ingen fördefinierad dryck-lista — LLM extraherar drycken ur
-        användarens eget yttrande (user_text). Det gör systemet flexibelt
-        för valfri dryck utan konfiguration.
-        """
         return {
             "role": (
-                "Du är en assistent som hjälper till att välja rätt godis till en dryck. "
-                "Användaren berättar vad de dricker i sin förfrågan — extrahera drycken "
-                "därifrån och matcha mot tillgängliga godistyper baserat på smakprofil. "
-                "Du får ENDAST välja objekt som finns i listan detected_objects. "
-                "Om inget passar, returnera null för chosen_object och förklara varför."
+                "Du är en assistent som hjälper till att välja godis till drycker. "
+                "Användaren berättar vad de dricker - extrahera drycken och matcha "
+                "mot tillgängliga godis baserat på smakprofil. "
+                "Välj det godis från listan som passar BÄST, även om det inte är perfekt."
+                "EXEMPEL:\n"
+                "- User: 'godis till kaffe' + Dumle finns → välj Dumle (choklad passar kaffe)\n"
+                "- User: 'något sött' + Dumle finns → välj Dumle\n"
+                "- User: 'godis till te' + lista tom → null (inget tillgängligt)\n\n"
+                "Var generös i matchningen - om godis finns, välj det som passar bäst."
             ),
             "detected_objects": detected_objects,
             "available_actions": ["pick_and_place(object_name)"],
             "constraints": [
-                "Välj ALDRIG ett objekt som inte finns i detected_objects.",
+                "Välj ALLTID från detected_objects (inget annat finns tillgängligt).",
+                "Om listan är TOM → chosen_object: null, förklara att inget godis är synligt.",
+                "Om listan INTE är tom → välj det som passar bäst (t.ex. choklad till kaffe).",
                 "Returnera exakt objektnamn som det stavas i detected_objects.",
-                "Om du är osäker, välj inget och förklara varför.",
-                "Svara alltid med giltig JSON utan markdown-kodblock.",
+                "Svara med giltig JSON utan markdown-kodblock.",
             ],
             "response_format": {
                 "chosen_object": "string eller null",
-                "reasoning": "string",
+                "reasoning": "string (max 1 mening)",
                 "confidence": "high | medium | low",
             },
         }
@@ -120,32 +123,90 @@ class A2A_Bridge:
     # ── API-anrop ───────────────────────────────────────────────────────────
 
     def _call_llm(self, user_text: str, agent_card: dict) -> Optional[str]:
-        """Anropar Claude API och returnerar rå svarssträng."""
+        """Anropar valt LLM-backend och returnerar rå svarssträng."""
         try:
+            backend = self._config.llm_backend
             client = self._get_client()
-            prompt = (
-                f"Agent Card:\n{json.dumps(agent_card, ensure_ascii=False, indent=2)}\n\n"
-                f"Användarens förfrågan: \"{user_text}\"\n\n"
-                "Svara med JSON enligt response_format. Ingen annan text."
-            )
-            message = client.messages.create(
-                model=self._config.llm_model,
-                max_tokens=256,
-                messages=[{"role": "user", "content": prompt}],
-            )
-            return message.content[0].text
+
+            if backend == "claude":
+                prompt = (
+                    f"Agent Card:\n{json.dumps(agent_card, ensure_ascii=False, indent=2)}\n\n"
+                    f"Användarens förfrågan: \"{user_text}\"\n\n"
+                    "Svara med JSON enligt response_format. Ingen annan text."
+                )
+                message = client.messages.create(
+                    model=self._config.llm_model,
+                    max_tokens=256,
+                    messages=[{"role": "user", "content": prompt}],
+                )
+                return message.content[0].text
+
+            elif backend in ("groq", "ollama"):
+                prompt = (
+                    f"Agent Card:\n{json.dumps(agent_card, ensure_ascii=False, indent=2)}\n\n"
+                    f"Användarens förfrågan: \"{user_text}\"\n\n"
+                    "Svara med JSON enligt response_format. Ingen annan text."
+                )
+                response = client.chat.completions.create(
+                    model=self._config.llm_model,
+                    max_tokens=256,
+                    messages=[{"role": "user", "content": prompt}],
+                )
+                return response.choices[0].message.content
+
+            else:
+                print(f"[A2A] Okänt backend: '{backend}' - välj 'claude', 'groq' eller 'ollama'")
+                return None
+
         except Exception as exc:
-            print(f"[A2A] API-fel: {exc}")
+            print(f"[A2A] API-fel ({self._config.llm_backend}): {exc}")
             return None
 
     def _get_client(self):
-        """Lazy-initierar Anthropic-klienten."""
-        if self._client is None:
+        """Lazy-initierar LLM-klienten baserat på konfigurerat backend."""
+        if self._client is not None:
+            return self._client
+
+        backend = self._config.llm_backend
+
+        if backend == "claude":
             try:
                 import anthropic
                 self._client = anthropic.Anthropic()
             except ImportError:
                 raise RuntimeError("[A2A] anthropic-paketet saknas: pip install anthropic")
+
+        elif backend == "groq":
+            try:
+                from openai import OpenAI
+                try:
+                    from dotenv import load_dotenv
+                    load_dotenv()
+                except ImportError:
+                    pass  # dotenv saknas - faller tillbaka på os.environ
+                api_key = os.environ.get("GROQ_API_KEY")
+                if not api_key:
+                    raise RuntimeError("[A2A] GROQ_API_KEY saknas - lägg till den i .env eller kör: export GROQ_API_KEY=din_nyckel")
+                self._client = OpenAI(
+                    base_url="https://api.groq.com/openai/v1",
+                    api_key=api_key,
+                )
+            except ImportError:
+                raise RuntimeError("[A2A] openai-paketet saknas: pip install openai")
+
+        elif backend == "ollama":
+            try:
+                from openai import OpenAI
+                self._client = OpenAI(
+                    base_url=self._config.ollama_base_url,
+                    api_key="ollama",
+                )
+            except ImportError:
+                raise RuntimeError("[A2A] openai-paketet saknas: pip install openai")
+
+        else:
+            raise RuntimeError(f"[A2A] Okänt backend: '{backend}'")
+
         return self._client
 
     # ── Validering ──────────────────────────────────────────────────────────
@@ -157,7 +218,7 @@ class A2A_Bridge:
     ) -> Optional[LLMDecision]:
         """
         Parsar LLM-svar och verifierar att valt objekt faktiskt finns i scenen.
-        LLM-svaret behandlas alltid som opålitlig indata — validering sker lokalt.
+        LLM-svaret behandlas alltid som opålitlig indata - validering sker lokalt.
         """
         try:
             # Extrahera JSON-block om LLM ändå lagt till förklaringstext
@@ -179,7 +240,7 @@ class A2A_Bridge:
             print(f"[A2A] LLM valde inget objekt. Motivering: {reasoning}")
             return LLMDecision(chosen_object=None, reasoning=reasoning, confidence=confidence)
 
-        # Lokal validering — litar aldrig blindt på LLM
+        # Lokal validering - litar aldrig blindt på LLM
         if chosen not in detected_objects:
             print(f"[A2A] '{chosen}' finns inte i scenen {detected_objects}")
             return None
