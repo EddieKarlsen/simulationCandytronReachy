@@ -7,7 +7,7 @@ och validerar svaret lokalt innan det vidarebefordras till NED2.
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 from config import ReachyConfig
 
@@ -15,9 +15,10 @@ from config import ReachyConfig
 @dataclass
 class LLMDecision:
     """Validerat och verifierat beslut från LLM."""
-    chosen_object: Optional[str]  # Exakt objektnamn från detected_objects, eller None om inget passade
-    reasoning: str                # LLMs motivering (visas för användaren)
-    confidence: str               # "high" | "medium" | "low"
+    chosen_object: Optional[str]       # Första/enda objektet (bakåtkompatibel)
+    reasoning: str                     # LLMs motivering (visas för användaren)
+    confidence: str                    # "high" | "medium" | "low"
+    chosen_objects: list = field(default_factory=list)  # Alla objekt vid köbeställning
 
 
 class A2A_Bridge:
@@ -51,6 +52,8 @@ class A2A_Bridge:
         self,
         user_text: str,
         detected_objects: list[str],
+        language: Optional[str] = None,
+        candy_stats: Optional[dict] = None,
     ) -> Optional[LLMDecision]:
         """
         Skickar användarens text och scen-kontext till LLM och returnerar
@@ -73,7 +76,7 @@ class A2A_Bridge:
             print("[A2A] Inga objekt i scenen - kan inte fråga LLM")
             return None
 
-        agent_card = self._build_agent_card(detected_objects)
+        agent_card = self._build_agent_card(detected_objects, language, candy_stats or {})
 
         for attempt in range(self._config.llm_max_retries + 1):
             raw = self._call_llm(user_text, agent_card)
@@ -91,31 +94,49 @@ class A2A_Bridge:
 
     # ── Agent Card ──────────────────────────────────────────────────────────
 
-    def _build_agent_card(self, detected_objects: list[str]) -> dict:
+    def _build_agent_card(
+        self,
+        detected_objects: list[str],
+        language: Optional[str] = None,
+        candy_stats: Optional[dict] = None,
+    ) -> dict:
+        lang_instruction = (
+            f"Reply in the language with ISO 639-1 code '{language}'. "
+            if language else
+            "Reply in the same language the user used. "
+        )
+        popularity_ctx = ""
+        if candy_stats:
+            top = sorted(candy_stats.items(), key=lambda x: x[1], reverse=True)[:3]
+            popularity_ctx = (
+                " Popular picks so far: "
+                + ", ".join(f"{n} ({c}×)" for n, c in top) + "."
+            )
         return {
             "role": (
-                "Du är en assistent som hjälper till att välja godis till drycker. "
-                "Användaren berättar vad de dricker - extrahera drycken och matcha "
-                "mot tillgängliga godis baserat på smakprofil. "
-                "Välj det godis från listan som passar BÄST, även om det inte är perfekt."
-                "EXEMPEL:\n"
-                "- User: 'godis till kaffe' + Dumle finns → välj Dumle (choklad passar kaffe)\n"
-                "- User: 'något sött' + Dumle finns → välj Dumle\n"
-                "- User: 'godis till te' + lista tom → null (inget tillgängligt)\n\n"
-                "Var generös i matchningen - om godis finns, välj det som passar bäst."
+                "You are Candytron 8000 — a cheerful, warm candy-dispensing robot companion. "
+                "You love helping people find the perfect treat. "
+                "Match the user's request (drink pairing, mood, preference) against available candies. "
+                "If the user orders multiple items, include all of them in chosen_objects. "
+                "Always pick the BEST match; if nothing fits perfectly, pick the most popular one. "
+                "Examples: 'candy for coffee' + Dumle → [Dumle]. "
+                "'give me everything' + [Dumle, Ahlgrens bilar] → [Dumle, Ahlgrens bilar]. "
+                + popularity_ctx + " " + lang_instruction
             ),
             "detected_objects": detected_objects,
             "available_actions": ["pick_and_place(object_name)"],
             "constraints": [
-                "Välj ALLTID från detected_objects (inget annat finns tillgängligt).",
-                "Om listan är TOM → chosen_object: null, förklara att inget godis är synligt.",
-                "Om listan INTE är tom → välj det som passar bäst (t.ex. choklad till kaffe).",
-                "Returnera exakt objektnamn som det stavas i detected_objects.",
-                "Svara med giltig JSON utan markdown-kodblock.",
+                "ALWAYS choose from detected_objects — nothing else is available.",
+                "If the list is EMPTY → chosen_objects: [], explain no candy is visible.",
+                "If the list is NOT empty → pick the best match(es), max 3 items.",
+                "Return each object name exactly as spelled in detected_objects.",
+                "Reply with valid JSON only, no markdown code blocks.",
+                f"Write the 'reasoning' field in the language with ISO 639-1 code '{language or 'user language'}'.",
+                "Be warm and enthusiastic in the reasoning — you are a companion, not a vending machine.",
             ],
             "response_format": {
-                "chosen_object": "string eller null",
-                "reasoning": "string (max 1 mening)",
+                "chosen_objects": ["string", "..."],
+                "reasoning": "string (max 1 sentence, with personality)",
                 "confidence": "high | medium | low",
             },
         }
@@ -232,21 +253,25 @@ class A2A_Bridge:
             print(f"[A2A] JSON-parsningsfel: {exc}")
             return None
 
-        chosen = data.get("chosen_object")
         reasoning = str(data.get("reasoning", ""))
         confidence = str(data.get("confidence", "low"))
 
-        if chosen is None:
-            print(f"[A2A] LLM valde inget objekt. Motivering: {reasoning}")
+        # Stöd både nytt format (chosen_objects: [...]) och gammalt (chosen_object: "...")
+        raw_list = data.get("chosen_objects")
+        if raw_list is None:
+            single = data.get("chosen_object")
+            raw_list = [single] if single else []
+
+        # Lokal validering — filtrera bort allt LLM hittade på
+        valid = [obj for obj in raw_list if isinstance(obj, str) and obj in detected_objects]
+
+        if not valid:
+            print(f"[A2A] LLM valde inget giltigt objekt. Motivering: {reasoning}")
             return LLMDecision(chosen_object=None, reasoning=reasoning, confidence=confidence)
 
-        # Lokal validering - litar aldrig blindt på LLM
-        if chosen not in detected_objects:
-            print(f"[A2A] '{chosen}' finns inte i scenen {detected_objects}")
-            return None
-
         return LLMDecision(
-            chosen_object=chosen,
+            chosen_object=valid[0],
+            chosen_objects=valid,
             reasoning=reasoning,
             confidence=confidence,
         )

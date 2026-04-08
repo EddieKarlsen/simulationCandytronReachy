@@ -69,3 +69,4 @@ voices/*
 .env
 *.env
 .env.local
+g2pW/*

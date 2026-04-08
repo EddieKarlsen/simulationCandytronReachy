@@ -21,8 +21,8 @@ if ! pixi run python -c "import gi" 2>/dev/null; then
     pixi run pip install --force-reinstall --no-deps "PyGObject>=3.42.2,<=3.46.0"
 fi
 
-# Step 4: Pre-ladda emotions-biblioteket från HuggingFace
-echo "==> Laddar ner emotions-bibliotek från HuggingFace..."
+# Step 4: Pre-ladda emotions-biblioteket från HuggingFace (~50MB, pollen-robotics/reachy-mini-emotions-library)
+echo "==> Laddar ner emotions-bibliotek från HuggingFace (~50MB)..."
 pixi run download-emotions
 
 echo "==> Setup complete. Run 'pixi run daemon-sim' to start the simulation."
