@@ -56,6 +56,10 @@ class NED2StateMachineAdapter:
             return NED2State.UNKNOWN
         return _STATE_MAP.get(status.get("state", ""), NED2State.UNKNOWN)
 
+    def reset_scene(self) -> bool:
+        """Ber NED2-servern återställa MuJoCo-scenen till startläget."""
+        return self._client.reset_scene()
+
 
 class TFManagerAdapter:
     """

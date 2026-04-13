@@ -32,13 +32,20 @@ class SpeechProcessor:
         # Whisper-modellen laddas lazy vid första real-läge anrop
         self._whisper_model = None
 
-    def transcribe(self, timeout_s: Optional[float] = None) -> Tuple[Optional[str], Optional[str]]:
+    def transcribe(
+        self,
+        timeout_s: Optional[float] = None,
+        force_mode: Optional[str] = None,
+    ) -> Tuple[Optional[str], Optional[str]]:
         """
         Spelar in och transkriberar tal.
 
         Args:
-            timeout_s: Max inspelningstid i sekunder.
-                       None → använder config.speech_timeout_s
+            timeout_s:   Max inspelningstid i sekunder.
+                         None → använder config.speech_timeout_s
+            force_mode:  "mic" eller "text" — åsidosätter sim_mode_audio.
+                         Används av hybrid_mode_audio för att välja kanal per anrop.
+                         None → faller tillbaka på sim_mode_audio-flaggan.
 
         Returns:
             Tuple (text, språkkod) — t.ex. ("ge mig en dumle", "sv").
@@ -46,7 +53,13 @@ class SpeechProcessor:
         """
         timeout = timeout_s if timeout_s is not None else self._config.speech_timeout_s
 
-        if self._config.sim_mode_audio:
+        use_text = self._config.sim_mode_audio
+        if force_mode == "text":
+            use_text = True
+        elif force_mode == "mic":
+            use_text = False
+
+        if use_text:
             return self._sim_transcribe()
         else:
             return self._real_transcribe(timeout)
@@ -111,12 +124,23 @@ class SpeechProcessor:
                 return None, None
             print(f"[STT] Laddar faster-whisper '{self._config.whisper_model}'...")
             # cpu_threads=2 begränsar CPU-användning; compute_type="int8" sparar RAM
-            self._whisper_model = WhisperModel(
-                self._config.whisper_model,
-                device="cpu",
-                compute_type="int8",
-                cpu_threads=2,
-            )
+            try:
+                self._whisper_model = WhisperModel(
+                    self._config.whisper_model,
+                    device="cpu",
+                    compute_type="int8",
+                    cpu_threads=2,
+                    local_files_only=True,
+                )
+            except Exception:
+                print(
+                    f"[STT] Whisper-modellen '{self._config.whisper_model}' saknas i lokal cache.\n"
+                    f"[STT] Ladda ner den en gång med internetåtkomst:\n"
+                    f"[STT]   python -c \"from faster_whisper import WhisperModel; "
+                    f"WhisperModel('{self._config.whisper_model}', device='cpu', compute_type='int8')\"\n"
+                    f"[STT] Modellen sparas i ~/.cache/huggingface/hub/ och behövs inte laddas igen."
+                )
+                return None, None
             print("[STT] faster-whisper redo")
 
         sample_rate = 16_000  # Whisper kräver 16 kHz

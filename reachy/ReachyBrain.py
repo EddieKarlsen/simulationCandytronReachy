@@ -13,6 +13,12 @@ from typing import Dict, Optional
 
 from config import ReachyConfig
 
+_RESET_KEYWORDS = frozenset([
+    "reset", "återställ", "återställ scenen", "nollställ", "börja om",
+    "start over", "reset scene", "réinitialiser", "zurücksetzen",
+    "réinitialise", "ripristina", "nulstil", "tilbakestill", "restablecer",
+])
+
 _SURPRISE_KEYWORDS = frozenset([
     # Svenska
     "överraska", "välj åt mig", "du väljer", "slumpa", "vad som helst",
@@ -303,6 +309,8 @@ class ReachyBrain:
         self._worker: Optional[threading.Thread] = None
         self._cached_detected_names: list[str] = []
         self._command_sent_time: float = 0.0
+        # Vilket inputläge som PTT trigga: "mic" eller "text"
+        self._pending_input_mode: str = "mic"
 
         # Köhantering: objekt som väntar på att hämtas efter nuvarande
         self._command_queue: list[str] = []
@@ -366,6 +374,8 @@ class ReachyBrain:
         self._detected_language = None
         self._llm_decision = None
         self._ned2_success = None
+        # Spara vilket inputläge (mic/text) som PTT trigga — används av worker
+        self._pending_input_mode = self._ptt.get_pending_mode()
         # Pausa PTT-trådens stdin-läsning innan STT tar över stdin
         self._ptt.pause_stdin()
         self._reachy.set_listening(True)
@@ -401,6 +411,19 @@ class ReachyBrain:
                 self._reachy.set_language(self._detected_language)
 
         # Klassificera intent lokalt - ingen API-runda för enkla frågor
+        if self._is_reset_command(self._transcription):
+            print("[Brain] Återställer MuJoCo-scen...")
+            self._reachy.set_expression("thinking")
+            ok = self._ned2_sm.reset_scene()
+            if ok:
+                print("[Brain] Scenåterställning lyckades.")
+                self._reachy.set_expression("happy")
+            else:
+                print("[Brain] Scenåterställning misslyckades — /reset saknas på NED2-servern?")
+                self._reachy.set_expression("sad")
+            self._reset_and_go_idle()
+            return
+
         if self._is_inventory_query(self._transcription):
             self._transition(ReachyState.INVENTORY_QUERY)
             return
@@ -565,7 +588,10 @@ class ReachyBrain:
 
     def _worker_transcribe(self) -> None:
         """Kör STT i bakgrundstråd. Skriver till self._transcription och self._detected_language."""
-        self._transcription, self._detected_language = self._stt.transcribe(self._config.speech_timeout_s)
+        self._transcription, self._detected_language = self._stt.transcribe(
+            self._config.speech_timeout_s,
+            force_mode=self._pending_input_mode,
+        )
         # Frigör stdin och återställer PTT-flaggan när STT är klar
         self._ptt.reset()
         self._reachy.set_listening(False)
@@ -651,6 +677,11 @@ class ReachyBrain:
         self._save_candy_stats()
         top = sorted(self._candy_stats.items(), key=lambda x: x[1], reverse=True)[0]
         print(f"[Brain] Candy-minne: {name} +1 | Favorit: {top[0]} ({top[1]}×)")
+
+    def _is_reset_command(self, text: str) -> bool:
+        """Returnerar True om användaren vill återställa MuJoCo-scenen."""
+        lower = text.lower()
+        return any(kw in lower for kw in _RESET_KEYWORDS)
 
     def _is_inventory_query(self, text: str) -> bool:
         """

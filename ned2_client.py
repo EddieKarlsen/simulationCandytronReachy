@@ -105,6 +105,18 @@ class NED2Client:
             return False
         return bool(result.get("success", False))
 
+    def reset_scene(self) -> bool:
+        """
+        Ber NED2-servern återställa MuJoCo-scenen till startläget.
+
+        Returnerar True om servern bekräftade återställningen,
+        False vid fel eller om /reset-endpoint saknas.
+        """
+        result = self._post("/reset", {})
+        if result is None:
+            return False
+        return bool(result.get("success", False))
+
     def get_calibration(self) -> Optional[Dict]:
         """
         Returnerar kalibreringsinformation.

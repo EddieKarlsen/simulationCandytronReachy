@@ -12,7 +12,10 @@ class ReachyConfig:
         # False = Pollen Robotics SDK (daemon), True = MuJoCo sim-aktuatorer
         self.sim_mode_reachy: bool = False
         # False = riktig mikrofon + Whisper, True = tangentbordsinput
-        self.sim_mode_audio: bool = True
+        self.sim_mode_audio: bool = False
+        # True = Enter aktiverar mikrofon OCH T-tangenten aktiverar textinmatning
+        # Kräver sim_mode_audio = False (real-läge)
+        self.hybrid_mode_audio: bool = True
 
         # ── Reachy Brain ─────────────────────────────────────────────────────
         # Hz för ReachyBrain.update()-loopen

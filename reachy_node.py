@@ -12,6 +12,7 @@ Startordning:
 
 import sys
 import time
+import argparse
 
 from config import ReachyConfig
 from ned2_client import NED2Client
@@ -55,7 +56,24 @@ def wait_for_calibration(client: NED2Client, timeout: float = 120.0) -> bool:
 # ── Huvudloop ───────────────────────────────────────────────────────────────
 
 def main():
+    parser = argparse.ArgumentParser(description="Reachy-noden")
+    parser.add_argument(
+        "--sim-audio", action="store_true",
+        help="Använd tangentbordsinput istället för mikrofon (bra fallback på svag hårdvara)",
+    )
+    parser.add_argument(
+        "--hybrid-audio", action="store_true",
+        help="Aktivera hybrid-läge: Enter=mikrofon, T=tangentbord",
+    )
+    args = parser.parse_args()
+
     config = ReachyConfig()
+    if args.sim_audio:
+        config.sim_mode_audio = True
+        print("[Reachy] Kör i tangentbordsläge (--sim-audio)")
+    if args.hybrid_audio:
+        config.hybrid_mode_audio = True
+        print("[Reachy] Hybrid-läge aktiverat (--hybrid-audio)")
 
     # 1. Anslut till NED2
     ned2_client = NED2Client()
