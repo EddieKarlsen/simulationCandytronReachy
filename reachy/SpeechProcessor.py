@@ -124,6 +124,7 @@ class SpeechProcessor:
                 return None, None
             print(f"[STT] Laddar faster-whisper '{self._config.whisper_model}'...")
             # cpu_threads=2 begränsar CPU-användning; compute_type="int8" sparar RAM
+            # Försök lokal cache först — ladda annars ner automatiskt (publik modell, ingen token krävs)
             try:
                 self._whisper_model = WhisperModel(
                     self._config.whisper_model,
@@ -134,18 +135,33 @@ class SpeechProcessor:
                 )
             except Exception:
                 print(
-                    f"[STT] Whisper-modellen '{self._config.whisper_model}' saknas i lokal cache.\n"
-                    f"[STT] Ladda ner den en gång med internetåtkomst:\n"
-                    f"[STT]   python -c \"from faster_whisper import WhisperModel; "
-                    f"WhisperModel('{self._config.whisper_model}', device='cpu', compute_type='int8')\"\n"
-                    f"[STT] Modellen sparas i ~/.cache/huggingface/hub/ och behövs inte laddas igen."
+                    f"[STT] Modell saknas i lokal cache — laddar ner "
+                    f"'Systran/faster-whisper-{self._config.whisper_model}' från HuggingFace..."
                 )
-                return None, None
+                try:
+                    self._whisper_model = WhisperModel(
+                        self._config.whisper_model,
+                        device="cpu",
+                        compute_type="int8",
+                        cpu_threads=2,
+                    )
+                    print(f"[STT] Modell nedladdad och cachad i ~/.cache/huggingface/hub/")
+                except Exception as exc:
+                    print(f"[STT] Kunde inte ladda ner modellen: {exc}")
+                    return None, None
             print("[STT] faster-whisper redo")
 
-        sample_rate = 16_000  # Whisper kräver 16 kHz
+        WHISPER_RATE = 16_000  # Whisper kräver 16 kHz
+
+        # Hämta enhetens native samplerate — undviker paInvalidSampleRate
+        input_device = getattr(self._config, "whisper_input_device", None)
+        device_info = sd.query_devices(device=input_device, kind="input")
+        native_rate = int(device_info["default_samplerate"])
+        record_rate = native_rate
+        print(f"[STT] Mikrofon native samplerate: {native_rate} Hz")
+
         frame_ms = 30         # VAD jobbar i 30ms-frames
-        frame_samples = sample_rate * frame_ms // 1000
+        frame_samples = record_rate * frame_ms // 1000
 
         audio_chunks: list = []
         silence_frames = 0
@@ -157,11 +173,14 @@ class SpeechProcessor:
         )
 
         # Försök ladda webrtcvad — faller tillbaka på fast timeout om det saknas
+        # webrtcvad kräver exakt 16/32/48 kHz; används bara om native_rate matchar
         vad = None
-        if max_silence_frames is not None:
+        vad_rate = None
+        if max_silence_frames is not None and native_rate in (16000, 32000, 48000):
             try:
                 import webrtcvad
                 vad = webrtcvad.Vad(2)  # aggressivitetsnivå 0-3
+                vad_rate = native_rate
             except ImportError:
                 pass
 
@@ -169,10 +188,11 @@ class SpeechProcessor:
             # Ingen VAD — spela in fast timeout och transkribera
             print(f"[STT] Spelar in i {timeout_s:.0f}s (ingen VAD)...")
             audio = sd.rec(
-                int(timeout_s * sample_rate),
-                samplerate=sample_rate,
+                int(timeout_s * record_rate),
+                samplerate=record_rate,
                 channels=1,
                 dtype="float32",
+                device=input_device,
             )
             sd.wait()
             audio_flat = audio.flatten()
@@ -180,12 +200,12 @@ class SpeechProcessor:
             # VAD-driven inspelning — stoppar efter max_silence_frames tystnad
             print(f"[STT] Lyssnar (max {timeout_s:.0f}s, tystnadsgräns {self._config.whisper_vad_silence_s}s)...")
             max_frames = int(timeout_s * 1000 / frame_ms)
-            with sd.InputStream(samplerate=sample_rate, channels=1, dtype="int16") as stream:
+            with sd.InputStream(samplerate=record_rate, channels=1, dtype="int16", device=input_device) as stream:
                 for _ in range(max_frames):
                     frame, _ = stream.read(frame_samples)
                     frame_bytes = frame.tobytes()
                     audio_chunks.append(frame.copy())
-                    is_speech = vad.is_speech(frame_bytes, sample_rate)
+                    is_speech = vad.is_speech(frame_bytes, vad_rate)
                     if is_speech:
                         speech_started = True
                         silence_frames = 0
@@ -196,6 +216,22 @@ class SpeechProcessor:
             if not audio_chunks:
                 return None, None
             audio_flat = np.concatenate(audio_chunks).flatten().astype(np.float32) / 32768.0
+
+        # Resampla till 16 kHz om mikrofonen körde med annan samplerate
+        if record_rate != WHISPER_RATE:
+            try:
+                from scipy.signal import resample_poly
+                from math import gcd
+                g = gcd(WHISPER_RATE, record_rate)
+                audio_flat = resample_poly(audio_flat, WHISPER_RATE // g, record_rate // g).astype(np.float32)
+            except ImportError:
+                # scipy saknas — använd numpy-baserad resamplig (lägre kvalitet)
+                target_len = int(len(audio_flat) * WHISPER_RATE / record_rate)
+                audio_flat = np.interp(
+                    np.linspace(0, len(audio_flat), target_len),
+                    np.arange(len(audio_flat)),
+                    audio_flat,
+                ).astype(np.float32)
 
         # Transkribera med faster-whisper
         segments, info = self._whisper_model.transcribe(

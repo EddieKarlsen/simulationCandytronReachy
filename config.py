@@ -32,6 +32,10 @@ class ReachyConfig:
         self.whisper_model: str = "tiny"
         # Whisper-språk - None = auto-detektering
         self.whisper_language = None
+        # Ljudenhet för inspelning — None = systemets standard
+        # Sätt till enhetsindex eller delsträng av enhetsnamn, t.ex. "sunshine" eller 2
+        # Kör: python -c "import sounddevice as sd; print(sd.query_devices())" för att lista enheter
+        self.whisper_input_device = None
         # VAD: max tystnad i sekunder innan inspelningen stoppas automatiskt
         # Sätts till None för att inaktivera VAD och alltid spela in speech_timeout_s
         self.whisper_vad_silence_s: float = 1.2
