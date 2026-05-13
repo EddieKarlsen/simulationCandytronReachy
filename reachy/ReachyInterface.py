@@ -2,7 +2,7 @@
 ReachyInterface.py - Hårdvaruabstraktion för Reachy Mini
 
 Definierar kontraktet för all Reachy-hårdvaruåtkomst.
-Kärnlogiken (ReachyBrain) anropar alltid ReachyInterface —
+Kärnlogiken (ReachyBrain) anropar alltid ReachyInterface -
 aldrig MuJoCo eller Reachy SDK direkt.
 
 Sim-läge:  MuJoCo-aktuatorer + terminal-output
@@ -80,24 +80,26 @@ class ReachyInterface:
     def confirm(self, text: str) -> None:
         """Skriver till terminalen och talar via Piper TTS."""
         print(f"[Reachy] {text}")
-        threading.Thread(target=self._tts_worker, args=(text,), daemon=True).start()
+        if not self._tts_unavailable:
+            threading.Thread(target=self._tts_worker, args=(text,), daemon=True).start()
 
     def speak(self, text: str) -> None:
         """Talar via Piper TTS utan att skriva till terminalen."""
-        threading.Thread(target=self._tts_worker, args=(text,), daemon=True).start()
+        if not self._tts_unavailable:
+            threading.Thread(target=self._tts_worker, args=(text,), daemon=True).start()
 
     def set_expression(self, state: str) -> None:
         """
         Sätter Reachys uttryck via antennerna.
 
         Fördefinierade states:
-          "happy"    — antenner uppåt
-          "thinking" — antenner halvvägs
-          "sad"      — antenner nedåt
-          "neutral"  — antenner i viloläge (0 rad)
+          "happy"    - antenner uppåt
+          "thinking" - antenner halvvägs
+          "sad"      - antenner nedåt
+          "neutral"  - antenner i viloläge (0 rad)
 
         Sim:  Styr reachy_right/left_antenna-aktuatorerna.
-        Real: TODO — Reachy SDK expression API.
+        Real: TODO - Reachy SDK expression API.
 
         Args:
             state: "happy" | "thinking" | "sad" | "neutral"
@@ -112,7 +114,7 @@ class ReachyInterface:
         Hämtar en frame från Reachys ögonkamera.
 
         Sim:  Renderar via RobotInterface (reachy_eye_camera).
-        Real: TODO — OpenCV VideoCapture eller ROS2 topic.
+        Real: TODO - OpenCV VideoCapture eller ROS2 topic.
 
         Returns:
             RGB-frame som np.ndarray, eller None vid fel.
@@ -129,7 +131,7 @@ class ReachyInterface:
         Beräknar yaw-vinkel till målpunkten och sätter reachy_yaw_body.
 
         Reachy's bas antas ligga nära origo i world frame.
-        Yaw = atan2(y, x) — roterar runt Z-axeln mot målet.
+        Yaw = atan2(y, x) - roterar runt Z-axeln mot målet.
         Stewart-plattformens tilt (nick) är ej implementerat ännu.
         """
         if self._robot is None:
@@ -161,6 +163,29 @@ class ReachyInterface:
         return self._robot.get_camera_frame("reachy")
 
     # ── Real-implementationer ────────────────────────────────────────────────
+
+    def set_language(self, lang_code: str) -> None:
+        """
+        Byter TTS-röst till den som matchar lang_code.
+
+        Slår upp röstfil i config.language_voice_map. Om ingen mappning finns
+        för språket lämnas nuvarande röst oförändrad.
+        Rösten laddas i bakgrunden — pågående tal påverkas inte.
+
+        Args:
+            lang_code: ISO 639-1-kod, t.ex. "sv", "en", "fr"
+        """
+        voice_name = self._config.language_voice_map.get(lang_code)
+        if voice_name is None:
+            print(f"[TTS] Ingen röst konfigurerad för '{lang_code}' — behåller nuvarande")
+            return
+        if voice_name == self._config.piper_voice:
+            return  # redan rätt röst
+        print(f"[TTS] Byter röst: {self._config.piper_voice} → {voice_name}")
+        self._config.piper_voice = voice_name
+        self._piper_voice = None          # tvinga omladdning vid nästa anrop
+        self._tts_unavailable = False
+        threading.Thread(target=self._get_piper_voice, daemon=True, name="PiperReload").start()
 
     def set_listening(self, listening: bool) -> None:
         """
@@ -213,7 +238,7 @@ class ReachyInterface:
             self._config.sim_mode_reachy = True
             return None
 
-        # Starta MovementManager — ger andning, mjuka övergångar och antennfrysning
+        # Starta MovementManager - ger andning, mjuka övergångar och antennfrysning
         try:
             from reachy.movement.moves import MovementManager
             self._movement_manager = MovementManager(reachy)
@@ -258,6 +283,9 @@ class ReachyInterface:
             import tempfile
             import os
             import wave
+            # Dubbelkoll — en annan tråd kan ha satt flaggan sedan vi fick voice
+            if self._tts_unavailable:
+                return
             chunks = list(voice.synthesize(text))
             if not chunks:
                 print(f"[TTS] Piper genererade inget ljud för: '{text[:40]}'")
@@ -279,6 +307,12 @@ class ReachyInterface:
                     subprocess.run(["paplay", tmppath], check=True)
             finally:
                 os.unlink(tmppath)
+        except ImportError as exc:
+            # Saknad modul (t.ex. g2pw för kinesisk TTS) — markera rösten som otillgänglig
+            # så att vi slutar försöka. set_language() återställer flaggan vid nästa språkbyte.
+            print(f"[TTS] Fel vid uppspelning: {exc}")
+            self._tts_unavailable = True
+            self._piper_voice = None
         except Exception as exc:
             print(f"[TTS] Fel vid uppspelning: {exc}")
 
@@ -302,7 +336,7 @@ class ReachyInterface:
                 self._piper_voice = PiperVoice.load(model_path)
                 print(f"[TTS] Piper-röst laddad: {self._config.piper_voice}")
             except Exception as exc:
-                print(f"[TTS] Piper ej tillgänglig ({exc}) — kör utan tal")
+                print(f"[TTS] Piper ej tillgänglig ({exc}) - kör utan tal")
                 self._tts_unavailable = True
         return self._piper_voice
 
@@ -353,7 +387,7 @@ class ReachyInterface:
         Hämtar en frame från Reachys ögonkamera via SDK.
 
         camera.read() returnerar BGR numpy array (OpenCV-format), samma som
-        sim-varianten — inga konverteringar behövs av mottagaren.
+        sim-varianten - inga konverteringar behövs av mottagaren.
         """
         if self._reachy_sdk is None:
             return None

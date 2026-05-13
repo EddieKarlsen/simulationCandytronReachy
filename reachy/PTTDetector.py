@@ -2,7 +2,7 @@
 PTTDetector.py - Push-to-Talk aktivering för Reachy
 
 Sim-läge:  Enter-tangent i terminalen togglar PTT
-Real-läge: Knapp-event från ESP32 BLE HID (eller annan hårdvara) — stub
+Real-läge: Knapp-event från ESP32 BLE HID (eller annan hårdvara) - stub
 """
 
 import time
@@ -35,6 +35,8 @@ class PTTDetector:
         self._stdin_paused: bool = False
         self._running: bool = False
         self._thread: threading.Thread | None = None
+        # "mic" eller "text" — vilket inputläge som triggades senast
+        self._pending_mode: str = "mic"
 
     def start(self) -> None:
         """Startar bakgrundstråden för PTT-detektion."""
@@ -62,6 +64,10 @@ class PTTDetector:
         """
         self._stdin_paused = True
 
+    def get_pending_mode(self) -> str:
+        """Returnerar vilket inputläge som senast trigga PTT: 'mic' eller 'text'."""
+        return self._pending_mode
+
     def reset(self) -> None:
         """
         Återställer PTT-status och frigör stdin-låset.
@@ -70,6 +76,7 @@ class PTTDetector:
         """
         self._active = False
         self._stdin_paused = False
+        self._pending_mode = "mic"
 
     # ── Interna trådar ──────────────────────────────────────────────────────
 
@@ -82,10 +89,11 @@ class PTTDetector:
     def _sim_monitor(self) -> None:
         """
         Sim-läge: En tom Enter-tangenttryckning aktiverar PTT.
+        'r' + Enter återställer scenen.
         Tråden pausar sig självt medan SpeechProcessor äger stdin
         för att undvika att de två input()-anropen kolliderar.
         """
-        print("\n[PTT] Sim-läge — tryck Enter för att prata med Reachy\n")
+        print("\n[PTT] Sim-läge - tryck Enter för att prata med Reachy\n")
         while self._running:
             if self._stdin_paused:
                 time.sleep(0.05)
@@ -95,7 +103,7 @@ class PTTDetector:
             except (EOFError, KeyboardInterrupt):
                 break
 
-            # Kontrollera igen — kan ha blivit pausad medan vi väntade
+            # Kontrollera igen - kan ha blivit pausad medan vi väntade
             if self._stdin_paused or not self._running:
                 continue
 
@@ -103,25 +111,41 @@ class PTTDetector:
 
     def _real_monitor(self) -> None:
         """
-        Real-läge: Lyssnar på Enter-tangent via pynput (blockerar inte stdin).
+        Real-läge: Lyssnar på tangenter via pynput (blockerar inte stdin).
 
-        Använder pynput istället för input() så att SpeechProcessor
-        kan använda mikrofonen utan konflikt.
+        Enter → mikrofon
+        T     → textinmatning (bara i hybrid_mode_audio)
+
         Framtida utökning: byt Key.enter mot F13 för ESP32 BLE HID-knapp.
         """
         try:
             from pynput import keyboard
         except ImportError:
-            print("[PTT] pynput saknas — installera med: pixi install")
+            print("[PTT] pynput saknas - installera med: pixi install")
             return
 
-        print("\n[PTT] Tryck Enter för att prata med Reachy\n")
+        hybrid = self._config.hybrid_mode_audio
+        if hybrid:
+            print("\n[PTT] Tryck Enter för att tala | T för att skriva\n")
+        else:
+            print("\n[PTT] Tryck Enter för att prata med Reachy\n")
 
         def on_press(key):
             if not self._running:
                 return False  # stoppar lyssnaren
-            if key == keyboard.Key.enter and not self._stdin_paused:
+            if self._stdin_paused:
+                return
+            if key == keyboard.Key.enter:
+                self._pending_mode = "mic"
                 self._active = True
+            elif hybrid:
+                try:
+                    char = key.char
+                except AttributeError:
+                    char = None
+                if char and char.lower() == "t":
+                    self._pending_mode = "text"
+                    self._active = True
 
         with keyboard.Listener(on_press=on_press) as listener:
             while self._running:

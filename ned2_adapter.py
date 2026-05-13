@@ -1,5 +1,5 @@
 """
-ned2_adapter.py — Adaptrar som ger NED2Client samma interface
+ned2_adapter.py - Adaptrar som ger NED2Client samma interface
 som StateMachine och TransformManager i candytron8000.
 
 ReachyBrain anropar:
@@ -18,7 +18,7 @@ from ned2_client import NED2Client
 
 class NED2State(Enum):
     """
-    Delmängd av NED2 State enum — bara de states ReachyBrain bryr sig om.
+    Delmängd av NED2 State enum - bara de states ReachyBrain bryr sig om.
     Mappas från strängar i /status-svaret.
     """
     WAITING_FOR_COMMAND = auto()
@@ -39,7 +39,7 @@ class NED2StateMachineAdapter:
     Wrapping av NED2Client med StateMachine-interface.
 
     ReachyBrain kan använda denna instans exakt som det använder
-    StateMachine i candytron8000 — utan att veta om det sker via HTTP.
+    StateMachine i candytron8000 - utan att veta om det sker via HTTP.
     """
 
     def __init__(self, client: NED2Client):
@@ -56,13 +56,17 @@ class NED2StateMachineAdapter:
             return NED2State.UNKNOWN
         return _STATE_MAP.get(status.get("state", ""), NED2State.UNKNOWN)
 
+    def reset_scene(self) -> bool:
+        """Ber NED2-servern återställa MuJoCo-scenen till startläget."""
+        return self._client.reset_scene()
+
 
 class TFManagerAdapter:
     """
     Wrapping av NED2Client med TransformManager-interface.
 
     Exponerar get_available_objects() och get_recently_detected_objects()
-    precis som TransformManager i candytron8000 gör — data kommer via
+    precis som TransformManager i candytron8000 gör - data kommer via
     GET /objects.
     """
 

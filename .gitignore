@@ -62,6 +62,13 @@ food_apple_01_diff_1k.png
 wooden_table_02_diff_1k.png
 rubber_duck_toy_diff_1k.png
 
+candy_memory.json
+
 *.txt
 *.TXT
 voices/*
+
+.env
+*.env
+.env.local
+g2pW/*

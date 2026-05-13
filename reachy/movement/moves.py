@@ -548,7 +548,7 @@ class MovementManager:
         }
 
     def working_loop(self) -> None:
-        """60 Hz control loop — single set_target() call per tick."""
+        """60 Hz control loop - single set_target() call per tick."""
         loop_count = 0
         prev_loop_start = self._now()
         freq_stats = self._freq_stats

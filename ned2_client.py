@@ -1,14 +1,14 @@
 """
-ned2_client.py — HTTP-klient för NED2 REST API
+ned2_client.py - HTTP-klient för NED2 REST API
 
 Använder av reachy_node.py för att kommunicera med candytron8000-processen.
 
 Endpoints:
-  GET  /health      — kontrollera att NED2-servern svarar
-  GET  /objects     — hämta tillgängliga/detekterade objekt
-  GET  /status      — hämta NED2 state machine-status
-  POST /pick        — be NED2 plocka ett objekt
-  GET  /calibration — hämta positioner för reachy_base, reachy_camera, ned2_base
+  GET  /health      - kontrollera att NED2-servern svarar
+  GET  /objects     - hämta tillgängliga/detekterade objekt
+  GET  /status      - hämta NED2 state machine-status
+  POST /pick        - be NED2 plocka ett objekt
+  GET  /calibration - hämta positioner för reachy_base, reachy_camera, ned2_base
 """
 
 from typing import Dict, List, Optional
@@ -101,6 +101,18 @@ class NED2Client:
         False om NED2 var upptagen eller ett nätverksfel uppstod.
         """
         result = self._post("/pick", {"object_type": object_type})
+        if result is None:
+            return False
+        return bool(result.get("success", False))
+
+    def reset_scene(self) -> bool:
+        """
+        Ber NED2-servern återställa MuJoCo-scenen till startläget.
+
+        Returnerar True om servern bekräftade återställningen,
+        False vid fel eller om /reset-endpoint saknas.
+        """
+        result = self._post("/reset", {})
         if result is None:
             return False
         return bool(result.get("success", False))
