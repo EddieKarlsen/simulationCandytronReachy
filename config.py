@@ -25,6 +25,10 @@ class ReachyConfig:
         self.sm_success_linger_s: float = 2.0
 
         # ── STT / Audio ──────────────────────────────────────────────────────
+        # Inspelningsenhet — None = systemets default, annars sounddevice-index.
+        # Kör: python -c "import sounddevice as sd; print(sd.query_devices())"
+        # för att lista enheter. Exempel: 10 = streamplify Mic. USB Audio
+        self.audio_input_device: int | None = 10
         # Max inspelningstid efter PTT-aktivering (sekunder)
         self.speech_timeout_s: float = 5.0
         # Whisper-modellstorlek: "tiny" | "base" | "small" | "medium" | "large"
