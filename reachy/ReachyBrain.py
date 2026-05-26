@@ -7,6 +7,8 @@ Orkestrerar hela interaktionsflödet:
 
 import os
 import time
+import json
+import datetime
 import threading
 from enum import Enum, auto
 from typing import Dict, Optional
@@ -318,6 +320,11 @@ class ReachyBrain:
         # Lokalt minne — hur många gånger varje godis har beställts
         self._candy_stats: dict = self._load_candy_stats()
 
+        # NLU-loggning (rapport-stöd)
+        self._request_start_time: float = 0.0
+        self._request_path: str = ""          # KW | KW_SURPRISE | LLM | INV | RESET | …
+        self._nlu_log_path: str = self._init_nlu_log()
+
     def start(self) -> None:
         """Startar PTT-detektorn. Anropas av RobotKernel vid init."""
         self._ptt.start()
@@ -374,6 +381,8 @@ class ReachyBrain:
         self._detected_language = None
         self._llm_decision = None
         self._ned2_success = None
+        self._request_start_time = time.time()
+        self._request_path = ""
         # Spara vilket inputläge (mic/text) som PTT trigga — används av worker
         self._pending_input_mode = self._ptt.get_pending_mode()
         # Pausa PTT-trådens stdin-läsning innan STT tar över stdin
@@ -390,6 +399,8 @@ class ReachyBrain:
             return  # STT-tråden är fortfarande aktiv
 
         if not self._transcription:
+            self._request_path = "NO_SPEECH"
+            self._log_interaction(outcome="no_speech")
             self._reachy.confirm(self._phrase("no_speech"))
             self._reachy.set_expression("neutral")
             self._reset_and_go_idle()
@@ -412,6 +423,7 @@ class ReachyBrain:
 
         # Klassificera intent lokalt - ingen API-runda för enkla frågor
         if self._is_reset_command(self._transcription):
+            self._request_path = "RESET"
             print("[Brain] Återställer MuJoCo-scen...")
             self._reachy.set_expression("thinking")
             ok = self._ned2_sm.reset_scene()
@@ -421,10 +433,12 @@ class ReachyBrain:
             else:
                 print("[Brain] Scenåterställning misslyckades — /reset saknas på NED2-servern?")
                 self._reachy.set_expression("sad")
+            self._log_interaction(outcome="reset_ok" if ok else "reset_fail")
             self._reset_and_go_idle()
             return
 
         if self._is_inventory_query(self._transcription):
+            self._request_path = "INV"
             self._transition(ReachyState.INVENTORY_QUERY)
             return
 
@@ -434,6 +448,8 @@ class ReachyBrain:
             or self._tf_mgr.get_recently_detected_objects()
         )
         if not self._cached_detected_names:
+            self._request_path = "NO_CANDY"
+            self._log_interaction(outcome="no_candy")
             self._reachy.confirm(self._phrase("no_candy"))
             self._reachy.set_expression("sad")
             self._reset_and_go_idle()
@@ -442,6 +458,7 @@ class ReachyBrain:
         # Överraskningsläge: användaren vill bli överraskad → slumpmässigt val
         if self._is_surprise_request(self._transcription):
             import random
+            self._request_path = "KW_SURPRISE"
             chosen = random.choice(self._cached_detected_names)
             self._reachy.confirm(self._phrase("surprise_intro"))
             self._llm_decision = LLMDecision(
@@ -457,6 +474,7 @@ class ReachyBrain:
         # Direkt namnmatchning: hittar ALLA godisar som nämns i texten → kö
         direct_matches = self._match_all_object_names(self._transcription, self._cached_detected_names)
         if direct_matches:
+            self._request_path = "KW"
             self._command_queue = direct_matches[1:]  # resten hamnar i kön
             self._llm_decision = LLMDecision(
                 chosen_object=direct_matches[0],
@@ -468,6 +486,7 @@ class ReachyBrain:
             self._transition(ReachyState.COMMANDING)
             return
 
+        self._request_path = "LLM"
         self._reachy.set_expression("thinking")
         self._transition(ReachyState.THINKING)
         self._spawn_worker(self._worker_llm)
@@ -544,6 +563,7 @@ class ReachyBrain:
                 return
 
             # Allt klart
+            self._log_interaction(picked=obj, outcome="ok")
             if self._llm_decision and self._llm_decision.reasoning and \
                self._llm_decision.reasoning not in ("Direkt namnmatchning.", ""):
                 self._reachy.confirm(self._llm_decision.reasoning)
@@ -552,10 +572,13 @@ class ReachyBrain:
             self._reachy.set_expression("happy")
 
         elif self._ned2_success is False:
+            obj = self._llm_decision.chosen_object if self._llm_decision else None
+            self._log_interaction(picked=obj, outcome="ned2_fail")
             self._reachy.confirm(self._phrase("failed"))
             self._reachy.set_expression("sad")
         else:
             # LLM hittade inget lämpligt
+            self._log_interaction(outcome="no_match")
             if self._llm_decision is not None and self._llm_decision.reasoning:
                 self._reachy.confirm(self._llm_decision.reasoning)
             else:
@@ -565,6 +588,9 @@ class ReachyBrain:
         self._reset_and_go_idle()
 
     def _handle_error(self) -> None:
+        if not self._request_path:
+            self._request_path = "ERROR"
+        self._log_interaction(outcome="error")
         self._reachy.confirm(self._phrase("error"))
         self._reachy.set_expression("sad")
         self._reset_and_go_idle()
@@ -582,6 +608,7 @@ class ReachyBrain:
             names = ", ".join(objects[:-1]) + f" och {objects[-1]}"
             self._reachy.confirm(self._phrase("see_objects", names=names))
             self._reachy.set_expression("happy")
+        self._log_interaction(outcome="inv_ok")
         self._reset_and_go_idle()
 
     # ── Bakgrundstrådar ─────────────────────────────────────────────────────
@@ -648,7 +675,6 @@ class ReachyBrain:
 
     def _load_candy_stats(self) -> dict:
         """Laddar candy_memory.json från projektroten. Returnerar tom dict om filen saknas."""
-        import json
         path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "candy_memory.json",
@@ -664,7 +690,6 @@ class ReachyBrain:
 
     def _save_candy_stats(self) -> None:
         """Sparar candy_memory.json till projektroten."""
-        import json
         try:
             with open(self._candy_stats_path, "w", encoding="utf-8") as f:
                 json.dump(self._candy_stats, f, ensure_ascii=False, indent=2)
@@ -695,6 +720,68 @@ class ReachyBrain:
         """
         lower = text.lower()
         return any(kw in lower for kw in _INVENTORY_KEYWORDS)
+
+    # ── NLU-loggning ────────────────────────────────────────────────────────
+
+    def _init_nlu_log(self) -> str:
+        """Skapar nlu_logs/-mappen och returnerar sökväg till sessionens loggfil."""
+        log_dir = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "nlu_logs",
+        )
+        os.makedirs(log_dir, exist_ok=True)
+        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        path = os.path.join(log_dir, f"nlu_{ts}.jsonl")
+        print(f"[NLU] Loggfil: {path}")
+        return path
+
+    def _log_interaction(self, picked: Optional[str] = None, outcome: str = "") -> None:
+        """
+        Loggar en komplett interaktion till konsol och JSONL-fil.
+
+        Fält relevanta för NLU-testutvärdering:
+          query          — exakt inmatad text
+          detected_lang  — vad langdetect trodde (→ LANG_OK)
+          active_lang    — vilket språk som användes för svar
+          path           — KW | KW_SURPRISE | LLM | INV | RESET | NO_SPEECH | NO_CANDY
+          picked         — vilket godis som levererades (→ PICKED)
+          all_chosen     — alla godis som LLM/KW valde (multi-pick)
+          outcome        — ok | no_match | ned2_fail | no_candy | no_speech | inv_ok | …
+          total_s        — tid från PTT-aktivering till loggpunkten
+          llm_reasoning  — LLM:ens motivering om path=LLM
+          available      — vilka objekt som var synliga i scenen
+        """
+        elapsed = time.time() - self._request_start_time if self._request_start_time else 0.0
+        entry = {
+            "ts":            datetime.datetime.now().isoformat(timespec="seconds"),
+            "query":         self._transcription,
+            "detected_lang": self._detected_language,
+            "active_lang":   self._current_lang,
+            "path":          self._request_path,
+            "picked":        picked,
+            "all_chosen":    list(self._llm_decision.chosen_objects) if self._llm_decision else [],
+            "outcome":       outcome,
+            "total_s":       round(elapsed, 2),
+            "llm_reasoning": self._llm_decision.reasoning if self._llm_decision else None,
+            "available":     list(self._cached_detected_names),
+        }
+        # Konsol-sammanfattning
+        print(
+            f"\n[NLU] ─────────────────────────────────────────────────────\n"
+            f"  Query        : {entry['query']}\n"
+            f"  Detected lang: {entry['detected_lang']}  →  aktiv: {entry['active_lang']}\n"
+            f"  Path         : {entry['path']}\n"
+            f"  Picked       : {entry['picked']}   all={entry['all_chosen']}\n"
+            f"  Outcome      : {entry['outcome']}\n"
+            f"  Tid          : {entry['total_s']:.2f}s\n"
+            f"────────────────────────────────────────────────────────────\n"
+        )
+        # Skriv till JSONL-fil
+        try:
+            with open(self._nlu_log_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        except Exception as exc:
+            print(f"[Brain] Kunde inte skriva NLU-logg: {exc}")
 
     def _phrase(self, key: str, **kwargs) -> str:
         """
